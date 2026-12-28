@@ -1,0 +1,13 @@
+{
+  "name": "voice-agent-sdk",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace food-app",
+    "build": "npm run build --workspace food-app"
+  }
+}

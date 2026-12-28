@@ -402,7 +402,7 @@ fieldset {
 .ask {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  bottom: 100px;          /* leaves room for the voice button */
   left: 20px;
   z-index: 2;
   display: flex;
