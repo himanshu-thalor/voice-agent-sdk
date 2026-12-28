@@ -17,7 +17,7 @@ export default function Header({ address, count, onAddress, onHome, onCart }: Pr
 
   return (
     <header>
-      <button className="logo" onClick={onHome}>Tiffin</button>
+      <button className="logo" aria-label="Go to the home page" onClick={onHome}>Tiffin</button>
       <label className="deliver">
         Deliver to
         <select value={address.name} onChange={(event) => pickAddress(event.target.value)}>

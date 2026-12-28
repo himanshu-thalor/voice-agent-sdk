@@ -1,21 +1,27 @@
 // Turns speech into text with Deepgram. No React here.
 // Your voice goes from the microphone straight to Deepgram, and the words come back while you speak.
 
+import { askHelper } from "./askHelper.ts";
+
 // What the listener tells us while it works.
 export interface ListenEvents {
-  onWords: (words: string) => void;       // called again and again as you speak
+  onWords: (words: string, saidAt: number) => void;   // called again and again as you speak. saidAt: when you said the first word
+  onSentence: (sentence: string) => void; // you finished a sentence
   onProblem: (message: string) => void;   // something went wrong
   onEnd: () => void;                      // it stopped listening
 }
 
 // Any listener must look like this: start it, and get back a function that stops it.
-export type Listen = (events: ListenEvents) => () => void;
+// names are words from the app that it should expect to hear, like the names of products.
+export type Listen = (events: ListenEvents, names: string[]) => () => void;
 
 // api.in is Deepgram's server in India. It answers faster from here than the main one, api.deepgram.com.
-const DEEPGRAM = "wss://api.in.deepgram.com/v2/listen?" + new URLSearchParams({
-  model: "flux-general-en",               // Deepgram's model for live talking, in English with any accent
-  eot_timeout_ms: "2000",                 // quiet for 2 seconds: your next words start a new sentence
-  eot_threshold: "1",                     // never end a sentence sooner than that
+const DEEPGRAM = "wss://api.in.deepgram.com/v1/listen?" + new URLSearchParams({
+  model: "nova-3",
+  language: "en-IN",                      // English as it is spoken in India
+  smart_format: "true",                   // "first fifty" becomes "FIRST50"
+  interim_results: "true",                // send words while you are still speaking
+  utterance_end_ms: "2000",               // quiet for 2 seconds: the sentence is finished
 });
 
 // The browser's error names, in words a person can use.
@@ -24,18 +30,14 @@ const problems: Record<string, string> = {
   NotFoundError: "No microphone found. Connect one, then tap again.",
 };
 
-// Asks our helper for a key that works for 30 seconds. The real key never reaches the browser.
-async function getShortKey() {
-  const response = await fetch("/voice-api/speech-key", { method: "POST" });
-  const answer = await response.json().catch(() => ({ problem: "The voice helper is not running." }));
-  if (answer.problem) throw new Error(answer.problem);
-  return answer.key as string;
-}
-
-export const listenWithDeepgram: Listen = (events) => {
+export const listenWithDeepgram: Listen = (events, names) => {
   let microphone: MediaStream | undefined;
   let line: WebSocket | undefined;                   // the open line to Deepgram, like a phone call
   let stopped = false;                               // true once you tap to stop
+  let sure: string[] = [];                           // pieces of your sentence that will not change any more
+  let guess = "";                                    // the newest piece, which can still change
+  let began = 0;                                     // when the recording started
+  let saidAt: number | undefined;                    // when you said the first word of this sentence
 
   // Sends sound to Deepgram. If the line is not open yet, the sound waits, so your first words are not lost.
   const waiting: (Blob | string)[] = [];
@@ -53,22 +55,42 @@ export const listenWithDeepgram: Listen = (events) => {
     if (stopped) return finish();
 
     const recorder = new MediaRecorder(microphone, { mimeType: "audio/webm;codecs=opus" });
+    recorder.onstart = () => { began = performance.now(); };
     recorder.ondataavailable = (event) => send(event.data);
     recorder.onstop = () => send('{"type":"CloseStream"}');                    // "that was all, send the last words"
     recorder.start(80);                                                        // a piece of sound every 80 ms
 
-    line = new WebSocket(DEEPGRAM, ["bearer", await getShortKey()]);
+    const { key } = await askHelper("speech-key");                             // it works for 30 seconds. The real key stays with the helper
+    line = new WebSocket(DEEPGRAM + names.map((name) => `&keyterm=${encodeURIComponent(name)}`).join(""), ["bearer", key]);
     line.onopen = () => waiting.forEach(send);
     line.onmessage = (event) => {
       const message = JSON.parse(event.data);
-      if (message.transcript) events.onWords(message.transcript);              // the sentence so far
+      if (message.type === "UtteranceEnd") endSentence();                      // you were quiet for 2 seconds
+      if (message.type !== "Results") return;
+      const { transcript, words } = message.channel.alternatives[0];
+      guess = transcript;
+      if (guess) {
+        saidAt ??= began + words[0].start * 1000;                              // Deepgram counts in seconds from the start
+        events.onWords([...sure, guess].join(" "), saidAt);                    // the sentence so far
+      }
+      if (message.is_final && guess) sure.push(guess);
+      if (message.is_final) guess = "";
     };
     line.onclose = () => finish("Deepgram stopped listening. Tap to try again.");
   }
 
+  function endSentence() {
+    const sentence = [...sure, guess].filter(Boolean).join(" ");
+    sure = [];
+    guess = "";
+    saidAt = undefined;
+    if (sentence) events.onSentence(sentence);
+  }
+
   function finish(problem = "") {
     turnOffMicrophone();
-    if (problem && !stopped) events.onProblem(problem);
+    if (stopped) endSentence();                      // you tapped to stop, so that was the whole sentence
+    else if (problem) events.onProblem(problem);     // the line dropped: do not use half a sentence
     events.onEnd();
   }
 

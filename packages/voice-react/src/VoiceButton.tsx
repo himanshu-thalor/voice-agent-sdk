@@ -1,4 +1,4 @@
-// The round microphone button, and the box beside it that shows what you said.
+// The round microphone button, and the box beside it that shows what you said and what the app is doing.
 import type { CSSProperties } from "react";
 import { useVoice } from "./VoiceProvider.tsx";
 
@@ -19,25 +19,25 @@ const button: CSSProperties = {
 };
 
 export default function VoiceButton() {
-  const { phase, words, problem, press } = useVoice();   // take what we need from the shelf
-  const listening = phase === "listening";
-  const waiting = listening && !words;                   // the microphone is on, but no words yet
+  const { on, words, doing, reply, press } = useVoice();         // take what we need from the shelf
+  const waiting = on && !words && !reply;                        // the microphone is on, but no words yet
 
   return (
-    <div style={corner}>
+    <div data-voice-ui style={corner}>
       <div aria-live="polite">
-        {(words || problem || waiting) && (
+        {(words || doing || reply || waiting) && (
           <div style={box}>
             {words && <div>You: {words}</div>}
-            {problem && <div>{problem}</div>}
+            {doing && <div style={{ opacity: 0.7 }}>{doing}</div>}
+            {reply && <div style={{ fontWeight: "bold" }}>{reply}</div>}
             {waiting && <div>Listening…</div>}
           </div>
         )}
       </div>
       <button
         type="button"
-        aria-label={listening ? "Stop listening" : "Start listening"}
-        style={{ ...button, background: listening ? "#b3261e" : "#17261e" }}   // red while listening
+        aria-label={on ? "Stop listening" : "Start listening"}
+        style={{ ...button, background: on ? "#b3261e" : "#17261e" }}      // red while the microphone is on
         onClick={press}
       >
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

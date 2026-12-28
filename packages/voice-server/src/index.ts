@@ -1,37 +1,75 @@
-// A small helper that runs on your computer, inside "npm run dev".
-// It keeps the Deepgram key secret: the website only gets a key that works for 30 seconds.
+// The part that runs on your computer, inside "npm run dev" and "npm run build". It does two jobs.
+// 1. It keeps the keys secret: the website asks this helper, and never sees a real key.
+// 2. It makes the app map, voice.map.json, from the app's code.
 import path from "node:path";
 import { loadEnv, type Plugin } from "vite";
-
-const problems: Record<number, string> = {
-  400: "Deepgram did not accept the key in the .env file.",
-  401: "Deepgram did not accept the key in the .env file.",
-  403: "The Deepgram key needs the Member permission.",
-};
-
-async function getShortKey(key: string | undefined) {
-  if (!key) return { problem: "Paste your Deepgram key in the .env file, then tap again." };
-  const response = await fetch("https://api.in.deepgram.com/v1/auth/grant", {
-    method: "POST",
-    headers: { Authorization: `Token ${key}` },
-    signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok) return { problem: problems[response.status] ?? `Deepgram answered with error ${response.status}.` };
-  return { key: (await response.json()).access_token };
-}
+import { stamp } from "./controls.ts";
+import { askXorInTurn, getShortKey, getSound, reply, split, type Env } from "./models.ts";
+import { writeMap } from "./writeMap.ts";
 
 // envFolder is where the .env file is, starting from the app's folder.
-export function voiceServer({ envFolder = "." } = {}): Plugin {
+// ask lists the words on buttons that voice must never press without asking first, like "Place order".
+export function voiceServer({ envFolder = ".", ask = [] as string[] } = {}): Plugin {
+  let root = "";                                             // the app's folder
+  const isCode = (file: string) => /\.[jt]sx?$/.test(file);
+
   return {
     name: "voice-server",
+    enforce: "pre",                                          // before React's own plugin changes the code
+    configResolved(config) { root = config.root; },
+
+    buildStart() { writeMap(root, ask); },                   // dev or build starts: make the map
+    hotUpdate({ file }) {                                    // you saved a file: make it again
+      if (isCode(file) && this.environment.name === "client") writeMap(root, ask);
+    },
+    transform(code, file) {                                  // put the map's names on the real page too
+      const isOurs = file.startsWith(`${root}/`) && !file.includes("node_modules");
+      if (isOurs && isCode(file)) return { code: stamp(code, file), map: null };
+    },
+
     configureServer(server) {
-      server.middlewares.use("/voice-api/speech-key", async (request, response) => {
-        const env = loadEnv("development", path.resolve(server.config.root, envFolder), "DEEPGRAM_");
-        const answer = request.method === "POST"
-          ? await getShortKey(env.DEEPGRAM_KEY).catch(() => ({ problem: "Could not reach Deepgram. Check your internet." }))
-          : { problem: "Use POST." };
-        response.setHeader("Content-Type", "application/json");
-        response.end(JSON.stringify(answer));
+      const readEnv = () => loadEnv("development", path.resolve(root, envFolder), ["DEEPGRAM_", "XOR_", "GLM_"]);
+
+      // Another website must not be able to use our keys.
+      server.middlewares.use("/voice-api", (request, response, next) => {
+        if (request.headers["sec-fetch-site"] !== "cross-site") return next();
+        response.statusCode = 403;
+        response.end();
+      });
+
+      function answer(address: string, work: (env: Env, body: any) => Promise<object>, ifItFails: string) {
+        server.middlewares.use(address, async (request, response) => {
+          let result: object = { problem: "Use POST." };
+          if (request.method === "POST") {
+            try {
+              let body = "";
+              for await (const piece of request) body += piece;
+              result = await work(readEnv(), JSON.parse(body || "{}"));
+            } catch (error) {
+              server.config.logger.warn(`${address}: ${(error as Error).message}`);   // the details, for us
+              result = { problem: ifItFails };                                        // plain words, for the user
+            }
+          }
+          response.setHeader("Content-Type", "application/json");
+          response.end(JSON.stringify(result));
+        });
+      }
+
+      answer("/voice-api/speech-key", getShortKey, "Could not reach Deepgram. Check your internet.");
+      answer("/voice-api/decide", askXorInTurn, "Could not reach Xor. Check that its link is open.");
+      answer("/voice-api/split", split, "Could not reach the LLM. Check your internet.");
+      answer("/voice-api/reply", reply, "Could not reach the LLM. Check your internet.");
+
+      // The sound is passed on piece by piece, so it starts playing before all of it is made.
+      server.middlewares.use("/voice-api/sound", async (request, response) => {
+        const text = new URL(request.url!, "http://localhost").searchParams.get("text") ?? "";
+        const sound = await getSound(readEnv(), text).catch(() => undefined);
+        response.statusCode = sound?.ok ? 200 : 502;
+        response.setHeader("Content-Type", "audio/mpeg");
+        try {
+          for await (const piece of (sound?.ok && sound.body) || []) response.write(piece);
+        } catch { /* you interrupted it, or the internet dropped */ }
+        response.end();
       });
     },
   };
