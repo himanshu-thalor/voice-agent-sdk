@@ -56,7 +56,7 @@ Voice needs a Deepgram key with the Member permission. Make a file called `.env`
 DEEPGRAM_KEY=your-key
 ```
 
-Voice works only with `npm run dev` for now. The live website has no helper to keep the key secret, so the microphone does not work there.
+Voice works only with `npm run dev` for now. The live website has no helper to keep the key secret, so the food app hides the microphone there.
 
 ### Where to look in the code
 

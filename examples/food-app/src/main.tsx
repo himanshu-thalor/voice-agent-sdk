@@ -7,6 +7,7 @@ import "./style.css";
 createRoot(document.getElementById("root")!).render(
   <VoiceProvider>
     <App />
-    <VoiceButton />
+    {/* Shown only with "npm run dev". The live website has no helper to keep the key secret. */}
+    {import.meta.env.DEV && <VoiceButton />}
   </VoiceProvider>,
 );
