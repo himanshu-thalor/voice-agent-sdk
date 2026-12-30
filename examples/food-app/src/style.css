@@ -1,12 +1,13 @@
 /* Colours used everywhere. Change one here and it changes in the whole app. */
 :root {
-  --leaf: #14593a;        /* banana leaf green */
-  --leaf-dark: #0d4029;
-  --turmeric: #f6bd27;
+  color-scheme: only light;   /* Chrome must not turn the page dark */
+  --orange: #ff5200;
+  --green: #0b7a4b;       /* buttons that add or pay */
   --chilli: #b3261e;
-  --steel: #dfe5e8;       /* steel plate */
-  --ink: #17261e;
-  --quiet: #56665d;
+  --ink: #16181d;
+  --quiet: #5c6068;
+  --line: #e2e2e7;
+  --grey: #f0f0f5;
 }
 
 * {
@@ -15,35 +16,41 @@
 
 body {
   margin: 0;
-  font: 17px/1.5 system-ui, sans-serif;
+  font: 16px/1.45 system-ui, sans-serif;
   color: var(--ink);
   background: white;
 }
 
+body:has(.two-columns) {  /* cart and checkout: white panels on grey */
+  background: #e9ecee;
+}
+
 main {
-  max-width: 1040px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 32px 20px 96px;
+  padding: 32px 20px 110px;
 }
 
 h1 {
   margin: 0;
-  font-size: 36px;
-  line-height: 1.15;
+  font-size: 27px;
+  line-height: 1.2;
   letter-spacing: -0.02em;
 }
 
 h2,
 legend {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
   padding: 0;
   font-size: 23px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 h3 {
   margin: 0;
   font-size: 18px;
+  letter-spacing: -0.01em;
 }
 
 p {
@@ -51,18 +58,26 @@ p {
 }
 
 ul {
-  margin: 0 0 40px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 section {
-  margin-bottom: 32px;
+  margin-bottom: 40px;
 }
 
 .quiet {
   font-size: 15px;
   color: var(--quiet);
+}
+
+.only-read {              /* not drawn, but still read aloud */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Buttons and boxes you can type in */
@@ -80,49 +95,114 @@ button {
 }
 
 :focus-visible {
-  outline: 3px solid var(--turmeric);
+  outline: 3px solid #1a6ee0;
   outline-offset: 2px;
 }
 
 .main-button {
-  padding: 12px 24px;
-  border-radius: 8px;
+  padding: 13px 24px;
+  border-radius: 10px;
   font-weight: 700;
   color: white;
-  background: var(--leaf);
+  background: var(--green);
 }
 
 .main-button:hover {
-  background: var(--leaf-dark);
+  background: #075c38;
 }
 
 .add {
-  min-width: 96px;
-  padding: 7px 16px;
-  border: 2px solid var(--leaf);
-  border-radius: 8px;
-  font-weight: 700;
-  color: var(--leaf);
+  min-width: 118px;
+  padding: 8px 16px;
+  border: 1px solid #d0d2d8;
+  border-radius: 9px;
+  font-weight: 800;
+  color: var(--green);
   background: white;
+  box-shadow: 0 3px 8px rgb(22 24 29 / 8%);
 }
 
 .add:hover {
-  background: #e8f2ec;
+  background: #eef6f2;
 }
 
 .add:disabled {
-  border-color: var(--steel);
   color: var(--quiet);
   background: white;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
 .back {
   margin-bottom: 20px;
   padding: 0;
-  color: var(--leaf);
+  font-size: 15px;
+  color: var(--quiet);
+}
+
+.back:hover {
+  color: var(--ink);
   text-decoration: underline;
-  text-underline-offset: 4px;
+}
+
+/* A small button or a tick box with a border around it */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.chip,
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(22 24 29 / 6%);
+}
+
+.chip:has(:checked) {     /* a chip that is ticked */
+  border-color: var(--ink);
+  background: var(--grey);
+}
+
+.chip input {
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.sort select {
+  border: 0;
+  font-weight: 600;
+  background: none;
+}
+
+/* A label with a box to type in under it */
+.field {
+  display: block;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+
+.field input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 11px 12px;
+  border: 1px solid #c5c8cf;
+  border-radius: 8px;
+  font-weight: 400;
+}
+
+.problem {
+  margin-bottom: 14px;
+  color: var(--chilli);
 }
 
 /* Header */
@@ -132,90 +212,148 @@ header {
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 10px max(20px, calc((100% - 1000px) / 2));
-  color: white;
-  background: var(--leaf-dark);
+  gap: 12px;
+  min-height: 76px;
+  padding: 8px max(20px, calc((100% - 1200px) / 2));
+  background: white;
+  box-shadow: 0 8px 32px rgb(40 44 63 / 9%);
 }
 
 .logo {
-  padding: 0;
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-}
-
-.deliver {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: auto;     /* pushes the cart button to the right */
-  font-size: 15px;
+  margin-right: 14px;
+  padding: 5px 12px 7px;
+  border-radius: 11px;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: white;
+  background: var(--orange);
 }
 
 .deliver select {
-  padding: 5px 8px;
+  max-width: 170px;       /* a long name must not push the buttons off the screen */
+  padding: 4px 0;
   border: 0;
-  border-radius: 6px;
-  color: var(--ink);
-  background: white;
+  border-bottom: 2px solid var(--ink);
+  font-weight: 800;
+  background: none;
 }
 
-.cart-button {
+.where {
+  overflow: hidden;
+  font-size: 15px;
+  color: var(--quiet);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+nav {
+  display: flex;
+  gap: 30px;
+  margin-left: auto;      /* pushes the buttons to the right */
+}
+
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 0;
+  font-weight: 600;
   white-space: nowrap;    /* keep "Cart (2)" on one line */
-  padding: 7px 16px;
-  border-radius: 8px;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--turmeric);
 }
 
-/* Search area, striped like a banana leaf */
-.leaf {
-  padding: 52px max(20px, calc((100% - 1000px) / 2)) 56px;
+nav button:hover {
+  color: var(--orange);
+}
+
+nav .full {               /* there is something in the cart */
+  color: var(--green);
+}
+
+.icon {
+  width: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+/* The orange search area, with a plate of food at each side */
+.hero {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  padding: 58px 20px 62px;
   color: white;
   background:
-    repeating-linear-gradient(112deg, transparent 0 30px, rgb(255 255 255 / 6%) 30px 32px),
-    var(--leaf);
+    /* orange over the inner side of both photos */
+    linear-gradient(90deg, transparent, var(--orange) 280px calc(100% - 280px), transparent),
+    url("/photos/pizza.webp") left / auto 100% no-repeat,
+    url("/photos/masala-dosa.webp") right / auto 100% no-repeat,
+    var(--orange);
 }
 
-.leaf label {
-  display: block;
-  margin-bottom: 18px;
-  font-size: clamp(32px, 6vw, 52px);
+.hero label {
+  font-size: clamp(30px, 4.4vw, 46px);
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: -0.03em;
+  text-align: center;
 }
 
-.leaf input {
+.hero input {
   width: 100%;
-  max-width: 620px;
-  padding: 15px 18px;
+  max-width: 640px;
+  padding: 17px 20px;
   border: 0;
-  border-radius: 8px;
-  font-size: 19px;
+  border-radius: 14px;
+  font-size: 18px;
   color: var(--ink);
   background: white;
 }
 
-/* Round steel plate with the food picture in the middle */
-.plate {
-  display: grid;
-  place-items: center;
-  width: 168px;
-  aspect-ratio: 1;
-  border: 1px solid #bcc6cb;
-  border-radius: 50%;
-  font-size: 68px;
-  line-height: 1;
-  background: radial-gradient(circle closest-side, #f7f9fa 0 74%, #b9c4c9 75% 77%, var(--steel) 79% 100%);
+/* Photos */
+.photo {
+  display: block;
+  object-fit: cover;
+  background: var(--grey);      /* until the photo has loaded */
 }
 
+/* Food types: a row of round photos */
+.cravings {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 18px;
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cravings button {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--quiet);
+}
+
+.cravings .photo {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+/* Restaurants */
 .restaurants {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 36px 20px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 32px;
+  margin-bottom: 32px;
+}
+
+h1 + .restaurants {
+  margin-top: 24px;
 }
 
 .restaurant {
@@ -224,54 +362,193 @@ header {
   justify-items: start;
   padding: 0;
   text-align: left;
+  transition: scale 0.15s;
 }
 
-.restaurant .plate {
+.restaurant:hover {
+  scale: 0.96;
+}
+
+.cover {
+  position: relative;
+  width: 100%;
   margin-bottom: 12px;
-  transition: rotate 0.3s;
+  overflow: hidden;
+  border-radius: 16px;
 }
 
-.restaurant:hover .plate {
-  rotate: 12deg;
+.cover .photo {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+}
+
+.cover::after {           /* dark at the bottom, so the offer can be read */
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(transparent, rgb(0 0 0 / 82%));
+}
+
+.offer {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  z-index: 1;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: white;
+}
+
+.heart {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  font-size: 24px;
+  color: white;
 }
 
 .restaurant strong {
-  font-size: 19px;
+  font-size: 18px;
+  letter-spacing: -0.01em;
 }
 
-/* Menu screen */
+.rating {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.star {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  font-size: 11px;
+  color: white;
+  background: var(--green);
+}
+
+/* Menu and grocery screens: one narrow column */
+.menu {
+  max-width: 840px;
+}
+
+.menu h1 {
+  margin-bottom: 16px;
+}
+
 .menu-top {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 24px;
+  margin-bottom: 20px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 16px rgb(22 24 29 / 6%);
+}
+
+.food {
+  margin: 5px 0 2px;
+  font-weight: 600;
+}
+
+.deal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
   margin-bottom: 24px;
+  padding: 11px 18px 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-weight: 700;
 }
 
-.menu-top .plate {
-  flex-shrink: 0;
-  width: 128px;
-  font-size: 52px;
+.deal span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: white;
+  background: #d2460a;
 }
 
+.menu section {
+  margin-bottom: 0;
+  padding: 26px 0 8px;
+  border-top: 14px solid var(--grey);
+}
+
+.menu section h2 {
+  margin-bottom: 0;
+  font-size: 20px;
+}
+
+/* One dish: words on the left, photo and button on the right */
 .dish,
 .coupon {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--steel);
+  gap: 24px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dish:last-child,
+.coupon:last-child {
+  border-bottom: 0;
+}
+
+.dish-side {
+  display: grid;
+  flex-shrink: 0;
+  justify-items: center;
+  width: 156px;
+}
+
+.dish-side .photo {
+  width: 156px;
+  aspect-ratio: 156 / 138;
+  border-radius: 13px;
+}
+
+.dish-side .add,
+.dish-side .quantity {
+  position: relative;       /* so the button sits on top of the photo */
+  margin-top: -21px;
+}
+
+.dish-side > .quiet {
+  margin-top: 4px;
+  font-size: 13px;
 }
 
 .price {
-  font-weight: 600;
+  margin: 1px 0 6px;
+  font-weight: 700;
+}
+
+.tags {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .spicy {
-  margin-left: 10px;
-  font-size: 15px;
-  font-weight: 600;
   color: var(--chilli);
+}
+
+.best {
+  color: #b03a00;
 }
 
 /* The food mark printed on packets in India: green dot for veg, red triangle for non-veg */
@@ -282,13 +559,14 @@ header {
   height: 16px;
   margin-right: 8px;
   border: 2px solid;
-  vertical-align: 1px;
+  border-radius: 4px;
+  vertical-align: 0;
 }
 
 .mark::before {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   background: currentColor;
 }
 
@@ -313,29 +591,62 @@ header {
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
-  width: 112px;
-  border-radius: 8px;
-  font-weight: 700;
-  color: white;
-  background: var(--leaf);
+  width: 118px;
+  border: 1px solid #d0d2d8;
+  border-radius: 9px;
+  font-weight: 800;
+  color: var(--green);
+  background: white;
+  box-shadow: 0 3px 8px rgb(22 24 29 / 8%);
 }
 
 .quantity button {
   width: 38px;
-  padding: 9px 0;
+  padding: 8px 0;
 }
 
-/* Cart and checkout */
+/* Cart and checkout: panels on the left, the bill on the right */
 .two-columns {
   display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 56px;
-  margin-top: 24px;
+  grid-template-columns: 1fr 366px;
+  align-items: start;
+  gap: 24px;
+  margin-top: 20px;
+}
+
+.two-columns > div:first-child > *,
+.two-columns > div:last-child {
+  margin: 0 0 18px;
+  padding: 26px 30px;
+  background: white;
+}
+
+.two-columns > div:first-child > ul {
+  padding-block: 4px;
+}
+
+.two-columns > div:last-child {
+  position: sticky;         /* the bill stays in view */
+  top: 96px;
+}
+
+.two-columns > div:last-child section {
+  margin: 0;
 }
 
 .two-columns .main-button {
   width: 100%;
-  margin-bottom: 12px;
+  margin: 22px 0 12px;
+  padding: 13px;
+}
+
+.two-columns legend {
+  float: left;              /* a legend normally sits on the border, outside the panel */
+  width: 100%;
+}
+
+.two-columns legend + * {
+  clear: both;
 }
 
 .line {
@@ -345,19 +656,19 @@ header {
 }
 
 .saved {
-  color: #16703a;
+  color: var(--green);
 }
 
 .to-pay {
-  margin-top: 8px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 14px;
   border-top: 2px solid var(--ink);
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 800;
 }
 
 fieldset {
-  margin: 0 0 32px;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -366,39 +677,212 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 0;
+  padding: 9px 0;
   cursor: pointer;
 }
 
 .choice input {
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--leaf);
+  accent-color: var(--green);
 }
 
 .choice span span {
   display: block;
 }
 
-/* Order placed */
-.placed {
-  max-width: 520px;
+/* "Pick a time": a line like the round options above it, but with a list */
+.later {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 
-.placed h1 {
-  margin: 24px 0 8px;
+.later select {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-weight: 600;
+  background: white;
 }
 
-.placed ul {
-  margin: 24px 0 0;
+.later.picked {
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
 }
 
-.placed .main-button {
+/* Where, when and how you pay, just above the button that orders */
+.promise {
+  margin: 18px 0 0;
+}
+
+/* Orders */
+.orders {
+  max-width: 900px;
+  margin-top: 24px;
+}
+
+.order {
+  display: grid;
+  grid-template-columns: 132px 1fr auto;
+  align-items: center;
+  gap: 22px;
+  margin-bottom: 20px;
+  padding: 22px;
+  border: 1px solid var(--line);
+}
+
+.order .photo {
+  width: 132px;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+}
+
+.stars {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+.stars select {
+  border: 0;
+  font-weight: 600;
+  background: none;
+}
+
+/* How far the food is: a line with a dot for each step */
+.steps {
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  position: relative;
+  padding: 0 0 18px 30px;
+  color: var(--quiet);
+}
+
+.steps li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #c5c8cf;
+}
+
+.steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 21px;
+  bottom: -4px;
+  left: 6px;
+  width: 2px;
+  background: var(--line);
+}
+
+.steps .done {
+  color: var(--ink);
+}
+
+.steps .done::before {
+  background: var(--green);
+}
+
+.steps [aria-current] {
+  font-weight: 700;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 28px;
 }
 
-/* The question shown when you add food from a second restaurant */
+/* Order placed */
+.placed {
+  max-width: 560px;
+}
+
+.placed .photo {
+  width: 100%;
+  height: 190px;
+  border-radius: 16px;
+}
+
+.placed h1 {
+  margin: 24px 0 6px;
+}
+
+.placed .status {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+/* The way from the restaurant to your door. The scooter moves on with every step. */
+.road {
+  margin: 34px 0 8px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.road span {
+  display: block;
+  position: relative;
+  min-width: 28px;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--green);
+  font-size: 0;
+  transition: width 1.5s;
+}
+
+.road span::after {
+  content: "🛵";
+  position: absolute;
+  right: -4px;
+  bottom: 4px;
+  font-size: 24px;
+  transform: scaleX(-1);      /* it drives to the right */
+}
+
+.rider {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--grey);
+}
+
+/* The bar under the header while food is on its way */
+.live-order {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  max-width: 1240px;
+  margin: 16px auto;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: #e8f5ee;
+}
+
+.live-order p {
+  margin: 0;
+}
+
+/* The question boxes, like which size of pizza */
 .ask {
   position: fixed;
   right: 20px;
@@ -411,47 +895,108 @@ fieldset {
   gap: 12px;
   max-width: 720px;
   margin: 0 auto;
-  padding: 18px 20px;
-  border-radius: 12px;
+  padding: 20px 22px;
+  border-radius: 16px;
   background: white;
-  box-shadow: 0 6px 32px rgb(13 64 41 / 35%);
+  box-shadow: 0 8px 40px rgb(22 24 29 / 35%);
 }
 
 .ask p {
   flex: 1 1 260px;
+  font-weight: 600;
+}
+
+.ask .back {
+  margin: 0;
+}
+
+/* Smaller screens */
+@media (max-width: 1020px) {
+  .restaurants {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+
+  .cravings {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .where {
+    display: none;
+  }
 }
 
 /* Phones */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   header {
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
   }
 
-  .deliver {
-    flex-direction: column;     /* "Deliver to" sits above the box */
-    align-items: flex-start;
-    gap: 0;
-    font-size: 13px;
+  nav {
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;          /* the buttons get their own row */
+    font-size: 14px;
+  }
+
+  nav .icon {
+    display: none;
+  }
+
+  .hero {
+    padding: 34px 20px 38px;
+    background: var(--orange);      /* no room for the photos */
   }
 
   .two-columns {
     grid-template-columns: 1fr;
-    gap: 8px;
+  }
+
+  .two-columns > div:last-child {
+    position: static;
   }
 
   .restaurants {
     grid-template-columns: 1fr 1fr;
+    gap: 24px 14px;
   }
 
-  .restaurant .plate {
-    width: 100%;
-    max-width: 168px;
+  .offer {
+    font-size: 14px;
+  }
+
+  .cravings {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .menu-top {
+    flex-wrap: wrap;
+  }
+
+  .dish-side,
+  .dish-side .photo {
+    width: 122px;
+  }
+
+  .order {
+    grid-template-columns: 90px 1fr;
+    gap: 14px;
+  }
+
+  .order .photo {
+    width: 90px;
+  }
+
+  .order .add {
+    grid-column: 2;       /* under the words, not under the small photo */
+    justify-self: start;
   }
 }
 
 /* For people who turn animations off */
 @media (prefers-reduced-motion: reduce) {
-  .restaurant .plate {
+  .restaurant {
     transition: none;
   }
 }

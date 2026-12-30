@@ -1,29 +1,52 @@
-// Screen 5: the thank you screen after ordering.
-import type { Address, Restaurant } from "../data.ts";
+// The screen after ordering. It follows the food until it arrives.
+import { nameOf } from "../bill.ts";
+import { orderSteps, riders } from "../data/choices.ts";
+import { whereIsIt } from "../data/orders.ts";
+import Photo from "../parts/Photo.tsx";
+import { useShop } from "../shop.tsx";
 
-// A copy of the order, kept because the cart is emptied after ordering.
-export interface Order {
-  restaurant: Restaurant;
-  items: string[];       // like ["2 x Masala Dosa"]
-  address: Address;
-  payment: string;
-  total: number;
-}
+export default function OrderPlaced() {
+  const { orders, openOrder, changeOrder, goTo, goHome } = useShop();
+  const order = orders.find((item) => item.id === openOrder);
+  if (!order) return null;
 
-export default function OrderPlaced({ order, onHome }: { order: Order; onHome: () => void }) {
   return (
     <main className="placed">
-      <span className="plate" aria-hidden="true">{order.restaurant.picture}</span>
-      <h1>Order placed</h1>
-      <p>
-        {order.restaurant.name} is making your food. It will reach {order.address.name} in
-        about {order.restaurant.minutes} minutes.
-      </p>
+      <Photo name={order.restaurant.picture} />
+      <h1>Your order</h1>
+      <p className="status" aria-live="polite">{whereIsIt(order)}</p>
+      <p className="quiet">Order {order.id} from {order.restaurant.name}</p>
+
+      {!order.cancelled && (
+        <>
+          <div className="road" aria-hidden="true">
+            <span style={{ width: `${(order.step / 3) * 100}%` }} />
+          </div>
+          <ol className="steps">
+            {orderSteps.map((step, index) => (
+              <li key={step} className={index <= order.step ? "done" : ""} aria-current={index === order.step ? "step" : undefined}>
+                {step}
+              </li>
+            ))}
+          </ol>
+          {order.step === 2 && <p className="rider">{riders[order.id % riders.length]} is bringing your food.</p>}
+        </>
+      )}
+
       <ul>
-        {order.items.map((item) => <li key={item}>{item}</li>)}
+        {order.items.map((item) => (
+          <li key={item.key}>{item.quantity} x {nameOf(item)}{item.extras.map((extra) => `, ${extra.name}`)}</li>
+        ))}
       </ul>
       <p className="line to-pay"><span>{order.payment}</span><span>₹{order.total}</span></p>
-      <button className="main-button" onClick={onHome}>Order something else</button>
+
+      <div className="buttons">
+        <button className="main-button" onClick={goHome}>Order something else</button>
+        <button className="add" onClick={() => goTo("orders")}>See all orders</button>
+        {order.step === 0 && !order.cancelled && (          // too late once the kitchen has started
+          <button className="add" onClick={() => changeOrder(order.id, { cancelled: true })}>Cancel this order</button>
+        )}
+      </div>
     </main>
   );
 }

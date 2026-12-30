@@ -1,45 +1,48 @@
 // Screen 2: the menu of one restaurant.
 import { useState } from "react";
-import type { Cart } from "../bill.ts";
-import { dishes, type Dish, type Restaurant } from "../data.ts";
-import DishRow from "../parts/DishRow.tsx";
+import { dishes } from "../data/menus.ts";
+import DishList from "../parts/DishList.tsx";
+import Rating from "../parts/Rating.tsx";
+import { useShop } from "../shop.tsx";
 
-interface Props {
-  restaurant: Restaurant;
-  cart: Cart;
-  onBack: () => void;
-  onChange: (dish: Dish, change: number) => void;
-}
-
-export default function Menu({ restaurant, cart, onBack, onChange }: Props) {
+export default function Menu() {
+  const { restaurant, favourites, toggleFavourite, goTo } = useShop();
   const [vegOnly, setVegOnly] = useState(false);     // remembers if the box is ticked
+  const [bestOnly, setBestOnly] = useState(false);
 
+  const liked = favourites.includes(restaurant.id);
   const menu = dishes.filter(
-    (dish) => dish.restaurantId === restaurant.id && (dish.veg || !vegOnly),
+    (dish) => dish.restaurantId === restaurant.id && (dish.veg || !vegOnly) && (dish.best || !bestOnly),
   );
 
   return (
-    <main>
-      <button className="back" onClick={onBack}>Back to restaurants</button>
+    <main className="menu">
+      <button className="back" onClick={() => goTo("home")}>Back to restaurants</button>
+      <h1>{restaurant.name}</h1>
       <div className="menu-top">
-        <span className="plate" aria-hidden="true">{restaurant.picture}</span>
         <div>
-          <h1>{restaurant.name}</h1>
-          <p className="quiet">{restaurant.food}</p>
-          <p className="quiet">★ {restaurant.rating}, {restaurant.minutes} min</p>
+          <Rating of={restaurant} />
+          <p className="food">{restaurant.food}, ₹{restaurant.forTwo} for two</p>
+          <p className="quiet">{restaurant.area}, {restaurant.km} km away</p>
         </div>
+        <button className="add" onClick={() => toggleFavourite(restaurant)}>
+          {liked ? "Remove from favourites" : "Save to favourites"}
+        </button>
+      </div>
+      {restaurant.offer && <p className="deal"><span aria-hidden="true">%</span>{restaurant.offer}</p>}
+
+      <div className="filters">
+        <label className="chip">
+          <input type="checkbox" checked={vegOnly} onChange={(event) => setVegOnly(event.target.checked)} />
+          Veg only
+        </label>
+        <label className="chip">
+          <input type="checkbox" checked={bestOnly} onChange={(event) => setBestOnly(event.target.checked)} />
+          Bestsellers only
+        </label>
       </div>
 
-      <label className="choice">
-        <input type="checkbox" checked={vegOnly} onChange={(event) => setVegOnly(event.target.checked)} />
-        Veg only
-      </label>
-
-      <ul>
-        {menu.map((dish) => (
-          <DishRow key={dish.id} dish={dish} quantity={cart[dish.id] ?? 0} onChange={onChange} />
-        ))}
-      </ul>
+      <DishList dishes={menu} />
     </main>
   );
 }

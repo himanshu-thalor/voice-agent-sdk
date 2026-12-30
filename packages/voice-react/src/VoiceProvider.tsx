@@ -1,7 +1,7 @@
 // The manager. It wraps the whole app and connects the parts: listen, work on it, speak.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createAgent, type Progress } from "./agent.ts";
-import { wordsToKnow, type AppMap } from "./appMap.ts";
+import { wordsToHear, wordsToKnow, type AppMap } from "./appMap.ts";
 import DebugPanel from "./DebugPanel.tsx";
 import { listenWithDeepgram, type Listen } from "./listen.ts";
 import { nameOfTapped, readScreen } from "./readScreen.ts";
@@ -111,7 +111,7 @@ export default function VoiceProvider({ appMap, children, listen = listenWithDee
     setOn(true);
     setWords("");
     setReply("");
-    const names = wordsToKnow(appMap, readScreen().map((control) => control.name));
+    const names = wordsToHear(wordsToKnow(appMap, readScreen().map((control) => control.name)));
     stopListening.current = listen({ onWords, onSentence, onProblem: setReply, onEnd: () => setOn(false) }, names);
   }
 

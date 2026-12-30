@@ -40,3 +40,20 @@ test("requests that are missing or broken are left out", async () => {
 test("without a key it says what is missing", async () => {
   assert.match(JSON.stringify(await split({}, sentence)), /\.env file/);
 });
+
+test("Xor picks once which button adds an item, and the LLM gets its words", async () => {
+  const asked: string[] = [];
+  const server = http.createServer(async (request, response) => {
+    let body = "";
+    for await (const piece of request) body += piece;
+    asked.push(request.url === "/xor" ? "xor" : JSON.parse(body).messages[1].content);         // beside the sentence: the LLM forgets it when only the rules name it
+    response.end(JSON.stringify(request.url === "/xor" ? { answers: { action: { probabilities: { option_0: 0.1, option_1: 0.8, option_2: 0.1 } } } } : { choices: [{ message: { content: "{}" } }] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const env = { GLM_URL: address, GLM_KEY: "pretend", GLM_MODEL: "pretend", XOR_URL: `${address}/xor` };
+  for (let time = 0; time < 2; time++) await split(env, { ...sentence, buttons: ["Delete", "Add to trolley"] });
+  server.close();
+  assert.equal(asked.filter((item) => item === "xor").length, 1);
+  assert.equal(asked.filter((item) => item.includes("The button that adds an item: Add to trolley")).length, 2);
+});

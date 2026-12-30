@@ -86,30 +86,33 @@ test("every button leads where the map says", async () => {
 
   const links = map.controls.filter((control) => control.leadsTo).map((control) => `${control.id} -> ${control.leadsTo}`);
   const notPressed = links.filter((link) => !right.has(link));
-  assert.deepEqual(notPressed, ["Checkout.button2 -> placed", "OrderPlaced.button1 -> home"]);     // both are behind "Place order"
+  assert.deepEqual(notPressed, [...Array(7).fill("LiveOrder.button1 -> placed"), "Orders.button2 -> placed", "Checkout.button3 -> placed", "OrderPlaced.button1 -> home", "OrderPlaced.button2 -> orders"]);     // all are behind "Place order"
 });
 
 test("the shortest way from the first screen to checkout works", async () => {
   const page = await browser.newPage();
-  await open(page, ["Home.button1", "Quantity.button1", "Menu.button1"].map((id) => ({ id, text: "" })));      // one dish in the cart, then back home
+  await open(page, ["RestaurantCard.button1", "Quantity.button1", "Menu.button1"].map((id) => ({ id, text: "" })));      // one dish in the cart, then back home
   const view = await look(page);
   assert.equal(screenOf(view), "home");
 
   const way = findWay(map, view.map((control) => control.id), "checkout")!;
-  assert.deepEqual(way.map((step) => step.id), ["Header.button2", "CartScreen.button5"]);
+  assert.deepEqual(way.map((step) => step.id), ["Header.button5", "CartScreen.button4"]);
   for (const { id } of way) await press(page, { id, text: "" });
   assert.equal(screenOf(await look(page)), "checkout");
-  assert.equal(findWay(map, ["Checkout.button2"], "placed"), undefined);      // never through "Place order"
+  assert.equal(findWay(map, ["Checkout.button3"], "placed"), undefined);      // never through "Place order"
+  const ids = view.map((control) => control.id);
+  assert.equal(findWay(map, ids, "placed"), undefined);                       // "Track your order" belongs on every screen, but there is no order now
+  assert.deepEqual(findWay(map, [...ids, "LiveOrder.button1"], "placed")!.map((step) => step.id), ["LiveOrder.button1"]);
 });
 
 test("the debug panel shows the open screen and the way to the others", async () => {
   const page = await browser.newPage();
   await page.goto(`${url}?voice-debug`);
-  const panel = page.locator("[data-voice-ui]", { hasText: "I can see 10 things" });
+  const panel = page.locator("[data-voice-ui]", { hasText: "I can see 53 things" });
   const text = await panel.innerText();
   for (const words of ["You are on: home", "checkout: tap Cart ({bill.count}), then tap Go to checkout", "placed: you have to choose the button", "list: Deliver to = Home", "button: Cart (0)"]) {
     assert.ok(text.includes(words), `${words} is missing from: ${text}`);
   }
-  await page.locator('[data-voice-id="Header.button2"]').click();
+  await page.locator('[data-voice-id="Header.button5"]').click();
   await page.locator("[data-voice-ui]", { hasText: "You are on: cart" }).waitFor();
 });

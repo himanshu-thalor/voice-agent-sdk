@@ -14,6 +14,7 @@ Say "I want a spicy dosa", and the app searches, asks which one you want, and ta
 | `packages/voice-react` | The voice library |
 | `packages/voice-server` | A helper for Vite. It keeps the keys secret, and makes the app map |
 | `examples/food-app` | A food ordering website with made-up data, used to test the voice library |
+| `examples/fashion-app` | A clothes shop with made-up data, the second app, to check that the library is not made for one app |
 | `tests` | Automatic tests, run with `npm test` |
 
 ## Adding voice to an app
@@ -50,6 +51,8 @@ While you use it, your voice goes to Deepgram, and your words and the text on th
 ### The app map
 
 `voice.map.json` lists the screens, what is on them, which button leads where, and the names used in the app. The Vite plugin makes it from the app's code each time you run or build the app. Commit it with the app, because the type check needs it.
+
+It understands apps that keep the open screen in one `useState`, and apps that use React Router.
 
 Add `?voice-debug` to the page address to see the map, the open screen and what Xor thought.
 
@@ -92,10 +95,10 @@ Voice works only with `npm run dev` for now. The live website has no helper to k
 
 | File or folder | What it does |
 |---|---|
-| `src/App.tsx` | Remembers the cart, address and open screen |
-| `src/screens` | The five screens: home, menu, cart, checkout, order placed |
+| `src/shop.tsx` | Remembers the cart, address, orders and open screen |
+| `src/screens` | The eight screens: home, menu, groceries, favourites, orders, cart, checkout, following an order |
 | `src/parts` | Small pieces shared by the screens |
-| `src/data.ts` | The made-up restaurants, dishes, addresses and coupons |
+| `src/data` | The made-up restaurants, dishes, addresses, delivery times and coupons |
 | `src/bill.ts` | Works out the bill |
 
 ## Plan

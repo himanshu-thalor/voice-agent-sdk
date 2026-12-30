@@ -7,6 +7,8 @@ import { parseSync } from "vite";
 export type Node = any;        // one piece of code, as Vite's own reader gives it
 
 const TAGS = ["button", "a", "input", "select", "textarea"];
+export const LINKS = ["Link", "NavLink"];                  // React Router's links. On the page each becomes an <a>
+export const isRouter = (source = "") => /^react-router(-dom|\/dom)?$/.test(source);
 
 // Goes through a piece of code and everything inside it.
 export function* walk(node: Node): Generator<Node> {
@@ -24,11 +26,15 @@ export function nameControls(program: Node, file: string): Node[] {
   const fromPackages = program.body
     .filter((line: Node) => line.type === "ImportDeclaration" && !line.source.value.startsWith("."))
     .flatMap((line: Node) => line.specifiers.map((item: Node) => item.local.name));
+  const links = program.body                       // also with another name: import { Link as A } from "react-router"
+    .filter((line: Node) => line.type === "ImportDeclaration" && isRouter(line.source.value))
+    .flatMap((line: Node) => line.specifiers.filter((item: Node) => LINKS.includes(item.imported?.name)).map((item: Node) => item.local.name));
 
   function isControl(tag: Node) {
     const name = tag.name.name ?? "";
     const has = (prop: string) => tag.attributes.some((item: Node) => item.name?.name === prop);
     if (/^[a-z]/.test(name)) return TAGS.includes(name) || has("onClick");
+    if (links.includes(name)) return true;
     return fromPackages.includes(name) && (has("onClick") || has("onChange"));    // <Button onClick={...}> from a package
   }
 

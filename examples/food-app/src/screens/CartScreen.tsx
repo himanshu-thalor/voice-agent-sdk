@@ -1,91 +1,99 @@
-// Screen 3: what you picked, coupons and the bill.
-import type { Bill, Cart } from "../bill.ts";
-import { coupons, type Coupon, type Dish, type Restaurant } from "../data.ts";
+// What you picked, with extras, a note for the kitchen, a tip, coupons and the bill.
+import { nameOf, priceOf } from "../bill.ts";
+import { tips } from "../data/choices.ts";
+import { groceryShop } from "../data/restaurants.ts";
 import BillBox from "../parts/BillBox.tsx";
+import Coupons from "../parts/Coupons.tsx";
 import Quantity from "../parts/Quantity.tsx";
+import { useShop } from "../shop.tsx";
 
-interface Props {
-  restaurant?: Restaurant;      // missing when the cart is empty
-  cartDishes: Dish[];
-  cart: Cart;
-  bill: Bill;
-  coupon: Coupon | null;        // null means no coupon is applied
-  onChange: (dish: Dish, change: number) => void;
-  onCoupon: (coupon: Coupon | null) => void;
-  onHome: () => void;
-  onAddMore: (restaurant: Restaurant) => void;
-  onCheckout: () => void;
-}
+export default function CartScreen() {
+  const shop = useShop();
+  const { cart, cartRestaurant, note, cutlery, tip } = shop;
 
-export default function CartScreen(props: Props) {
-  const { restaurant, cartDishes, cart, bill, coupon } = props;
-
-  if (!restaurant) {            // nothing in the cart, so show this and stop here
+  if (!cartRestaurant) {            // nothing in the cart, so show this and stop here
     return (
       <main>
         <h1>Your cart is empty</h1>
         <p>Pick a restaurant and add a dish to start an order.</p>
-        <button className="main-button" onClick={props.onHome}>See restaurants</button>
+        <button className="main-button" onClick={shop.goHome}>See restaurants</button>
       </main>
     );
   }
 
   return (
     <main>
-      <button className="back" onClick={() => props.onAddMore(restaurant)}>Add more from {restaurant.name}</button>
+      {cartRestaurant.id === groceryShop.id ? (
+        <button className="back" onClick={() => shop.goTo("groceries")}>Add more groceries</button>
+      ) : (
+        <button className="back" onClick={() => shop.openMenu(cartRestaurant)}>Add more from {cartRestaurant.name}</button>
+      )}
       <h1>Your cart</h1>
 
       <div className="two-columns">
         <div>
           <ul>
-            {cartDishes.map((dish) => (
-              <li className="dish" key={dish.id}>
+            {cart.map((item) => (
+              <li className="dish" key={item.key}>
                 <div>
-                  <h3>{dish.name}</h3>
-                  <p className="price">₹{dish.price * cart[dish.id]}</p>
+                  <h3>{nameOf(item)}</h3>
+                  <p className="price">₹{priceOf(item)}</p>
+                  {item.dish.extras?.map((extra) => (
+                    <label className="choice" key={extra.name}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${extra.name} for ${nameOf(item)}`}
+                        checked={item.extras.includes(extra)}
+                        onChange={() => shop.toggleExtra(item.key, extra)}
+                      />
+                      {extra.name} (₹{extra.price})
+                    </label>
+                  ))}
                 </div>
-                <Quantity dish={dish} quantity={cart[dish.id]} onChange={props.onChange} />
+                <Quantity
+                  name={nameOf(item)}
+                  quantity={item.quantity}
+                  onAdd={() => shop.changeItem(item.key, 1)}
+                  onRemove={() => shop.changeItem(item.key, -1)}
+                />
               </li>
             ))}
           </ul>
 
           <section>
-            <h2>Coupons</h2>
-            {coupons.map((item) => {
-              const missing = item.minimum - bill.foodTotal;      // how much more food is needed
-              const applied = coupon?.code === item.code;
-              return (
-                <div className="coupon" key={item.code}>
-                  <div>
-                    <strong>{item.code}</strong>
-                    <p className="quiet">
-                      ₹{item.discount} off.{" "}
-                      {missing > 0 ? `Add ₹${missing} more food to use it.` : "Ready to use."}
-                    </p>
-                  </div>
-                  {applied ? (
-                    <button className="add" aria-label={`Remove ${item.code}`} onClick={() => props.onCoupon(null)}>
-                      Remove
-                    </button>
-                  ) : (
-                    <button
-                      className="add"
-                      aria-label={`Apply ${item.code}`}
-                      disabled={missing > 0}                      // cannot be clicked yet
-                      onClick={() => props.onCoupon(item)}
-                    >
-                      Apply
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <h2>For this order</h2>
+            <label className="field">
+              Note for the kitchen
+              <input value={note} placeholder="Like “less spicy, no onion”" onChange={(event) => shop.setNote(event.target.value)} />
+            </label>
+            <label className="choice">
+              <input type="checkbox" checked={cutlery} onChange={(event) => shop.setCutlery(event.target.checked)} />
+              Send spoons and tissues
+            </label>
           </section>
+
+          <fieldset>
+            <legend>Tip for the rider</legend>
+            <div className="filters">
+              <label className="chip">
+                <input type="radio" name="tip" checked={tip === 0} onChange={() => shop.setTip(0)} />
+                No tip
+              </label>
+              {tips.map((amount) => (
+                <label className="chip" key={amount}>
+                  <input type="radio" name="tip" checked={tip === amount} onChange={() => shop.setTip(amount)} />
+                  Tip {amount} rupees
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <Coupons />
         </div>
 
         <div>
-          <BillBox bill={bill} />
-          <button className="main-button" onClick={props.onCheckout}>Go to checkout</button>
+          <BillBox />
+          <button className="main-button" onClick={() => shop.goTo("checkout")}>Go to checkout</button>
         </div>
       </div>
     </main>

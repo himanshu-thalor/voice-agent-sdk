@@ -14,15 +14,38 @@ export interface MapControl {
   options?: string[];     // the values of a list
   many?: boolean;         // there is one for each item in a list
   leadsTo?: string;       // the screen it opens
+  finds?: boolean;        // it only fills in the search box
   ask?: boolean;          // always ask the user before this one
+}
+
+// The words the map knows for sure: "Place order for ₹{bill.toPay}" -> "Place order for".
+// "Results for {search} / All chairs" is one or the other, so take the one without a gap, or else the longest.
+export function known(name: string): string {
+  const ways = name.split(" / ");
+  const sure = ways.filter((way) => !way.includes("{"));
+  if (sure.length > 0) return sure.join(" / ");
+  return ways.map((way) => way.replace(/\s*\S*\{[^}]*\}\S*/g, "").trim()).sort((a, b) => b.length - a.length)[0];
+}
+
+// The buttons that do something, like "Add to bag". Not the ones that only open a screen.
+export function buttonsOf(map: AppMap): string[] {
+  const buttons = map.controls.filter((control) => control.kind === "button" && !control.leadsTo);
+  return [...new Set(buttons.map((control) => known(control.name)))].filter(Boolean);
 }
 
 // Words that speech to text could mistake for others: the names from the app's code, its headings, and short names on its buttons.
 export function wordsToKnow(map: AppMap, onPage: string[]): string[] {
   const names = [...map.names, ...map.controls.map((control) => control.group ?? ""), ...onPage, ...map.controls.map((control) => control.name)];
-  const short = names.filter((name) => name && !name.includes("{") && name.split(" ").length <= 4);
-  let letters = 0;                                               // Deepgram refuses a list that is too long
-  return [...new Set(short)].slice(0, 60).filter((name) => (letters += name.length) < 900);
+  return [...new Set(names.filter((name) => name && !name.includes("{") && name.split(" ").length <= 4))];
+}
+
+// Deepgram refuses a list that is too long. If the names do not fit, it gets single words, first the ones that are in the most names.
+export function wordsToHear(names: string[]): string[] {
+  if (names.length <= 60 && names.join("").length < 900) return names;
+  const count: Record<string, number> = {};
+  for (const word of names.join(" ").match(/[\p{L}\p{N}']{3,}/gu) ?? []) count[word] = (count[word] ?? 0) + 1;
+  let letters = 0;
+  return Object.keys(count).sort((a, b) => count[b] - count[a]).filter((word) => (letters += word.length) < 900);
 }
 
 // Which screen is open? Each control on the page votes for the screen it belongs to.
@@ -44,7 +67,10 @@ export function whereAmI(map: AppMap, idsOnPage: string[]): string {
 // Never goes through a button that must ask first, or one that exists for each item in a list: which item is for you to say.
 // Gives undefined when there is no such way.
 export function findWay(map: AppMap, idsOnPage: string[], to: string): MapControl[] | undefined {
-  const links = map.controls.filter((control) => control.leadsTo && !control.ask && !control.many);
+  // A button that belongs on this screen too, but is not there now, like "Track your order" without an order: do not count on it later.
+  const here = whereAmI(map, idsOnPage);
+  const missing = new Set(map.controls.filter(({ id, place }) => (place === here || place === "*") && !idsOnPage.includes(id)).map(({ id }) => id));
+  const links = map.controls.filter((control) => control.leadsTo && !control.ask && !control.many && !missing.has(control.id));
   const ways = links.filter((link) => idsOnPage.includes(link.id)).map((link) => [link]);
   const visited = new Set<string>();
 

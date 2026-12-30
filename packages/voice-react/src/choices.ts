@@ -1,6 +1,6 @@
 // Lists everything the app could do now, in words Xor can read, and picks one from Xor's answer.
 // The list comes from the open screen, and from what the app map knows about the other screens.
-import { findWay, whereAmI, type AppMap } from "./appMap.ts";
+import { findWay, known, whereAmI, type AppMap } from "./appMap.ts";
 import type { Control } from "./readScreen.ts";
 
 // One small thing to do for you.
@@ -20,6 +20,7 @@ export interface Choice {
   family?: string;      // choices with the same family are alike, like all sizes, or all "Add" buttons
   looks?: boolean;      // it only looks for something, so it changes nothing
   opens?: boolean;      // it only opens a screen, so it changes nothing either
+  finds?: boolean;      // a button that only fills in the search box, so after it you still have to choose
   ask?: boolean;        // never do this without asking you first
 }
 
@@ -28,8 +29,12 @@ export type Decision = { act: Choice } | { ask: Choice[] };
 
 export const STOP: Choice = { do: "stop", name: "", text: "Stop or cancel, the user does not want anything now" };
 export const NONE: Choice = { do: "none", name: "", text: "None of these fits, or it is not clear what the user wants" };
+export const ENOUGH: Choice = { do: "none", name: "", text: "None of these buttons is needed for what the user said" };
 
-const MOST = 40;                  // a longer list makes Xor slow
+export const MOST = 25;                  // a longer list makes Xor slow
+const FEW = 6;                    // how many get a second look
+const CLEAR = 0.6;                // a choice this likely needs no second look
+const MOSTLY = 0.45;              // things that are alike must have this much together, before asking which one of them it is
 
 const LIKELY = 0.3;               // below this it is only a wild guess
 const AHEAD = 1.5;                // how many times surer Xor must be about the first choice than about the second
@@ -40,13 +45,20 @@ function shortName(name: string): string {
   return name.replace(/\s*(\(\d+\)|[\p{Sc}\p{So}].*)$/u, "") || name;
 }
 
-// The words the map knows for sure: "Place order for ₹{bill.toPay}" -> "Place order for"
-function known(name: string): string {
-  return name.replace(/\s*\S*\{[^}]*\}\S*/g, "").trim();
-}
-
 function titleOf(screen: string, map: AppMap): string {
   return known(map.places.find((place) => place.id === screen)?.title ?? "") || screen;
+}
+
+// The buttons on another screen that sound like what you said, like "Add to bag". Without this, Xor cannot know that a product leads to its "Add to bag".
+function offers(screen: string, map: AppMap, request: Request): string {
+  const there = map.controls.filter((item) => item.place === screen && item.kind === "button" && !item.leadsTo && !item.many && shared(item.name, request).some(Boolean));
+  return there.slice(0, 2).map((item) => `, with "${known(item.name)}" on it`).join("");
+}
+
+// For each word you said: is it in this text? Only at the start of a word, so "for" is not in "comfortable".
+function shared(text: string, { say }: Request): boolean[] {
+  const words = new Set(say.toLowerCase().match(/[\p{L}\p{N}]{3,}|\p{N}+/gu));
+  return [...words].map((word) => new RegExp(`(?<![\\p{L}\\p{N}])${word}`, "u").test(text.toLowerCase()));
 }
 
 // ---- The list ----
@@ -73,38 +85,73 @@ function choicesFor(control: Control, map: AppMap, request: Request): Choice[] {
   const about = control.about ? ` (${control.about})` : "";                      // the words beside it, like a price
   const many = inMap.some((item) => item.many);                                 // one for each item in a list, like "Add ..."
   const screen = many ? undefined : inMap[0]?.leadsTo;
-  const opens = screen ? `, which opens the "${titleOf(screen, map)}" screen` : "";
-  return [{ do: "tap", control, ask, name, screen, opens: !ask && Boolean(inMap[0]?.leadsTo), text: `Tap ${place}${name}${about}${opens}`, family: many ? control.id : control.kind === "choice" ? control.group : undefined }];
+  const own = many && inMap[0].leadsTo;                                         // it opens a screen about itself, like a product
+  const inside = own && shared(`${name}${about}`, request).some(Boolean) ? offers(own, map, request) : "";      // said for all of them, the list gets long and Xor slow
+  const opens = screen ? `, which opens the "${titleOf(screen, map)}" screen` : own ? `, which opens its own screen${inside}` : "";
+  return [{ do: "tap", control, ask, name, screen, opens: !ask && Boolean(inMap[0]?.leadsTo), finds: inMap.some((item) => item.finds), text: `Tap ${place}${name}${about}${opens}`, family: many ? control.id : control.kind === "choice" ? control.group : undefined }];
 }
 
 // Things on the other screens. Choosing one only opens its screen. Then we look at the real screen and ask Xor again.
-function choicesElsewhere(controls: Control[], map: AppMap, request: Request): Choice[] {
+function choicesElsewhere(controls: Control[], map: AppMap, request: Request, more: boolean): Choice[] {
   const ids = controls.map((control) => control.id);
   const here = whereAmI(map, ids);
 
-  return map.places.filter((place) => place.kind === "screen" && place.id !== here).flatMap((place) => {
+  // A title that is only a gap, like "{author.name}", is a screen about one thing in a list. It cannot be opened without saying which one.
+  return map.places.filter((place) => place.kind === "screen" && place.id !== here && known(place.title)).flatMap((place) => {
     const way = findWay(map, ids, place.id);
     if (!way) return [];
     const title = titleOf(place.id, map);
     const open: Choice = { do: "open", screen: place.id, name: title, text: `Open the "${title}" screen` };
-    const things = map.controls.filter((item) => item.place === place.id && !item.many && known(item.name) && (!item.leadsTo || item.ask));
+    const things = map.controls.filter((item) => item.place === place.id && (more || !item.many) && known(item.name) && (!item.leadsTo || item.ask));
     return [...(way.length > 1 ? [open] : []), ...things.map((item): Choice => {       // one button away: that button is already in the list
-      const thing = known(item.name);
+      const thing = item.many ? item.name.replace(/\{[^}]*\}/g, "an item") : known(item.name);      // "Remove {item.name}" -> "Remove an item"
       const looks = item.kind === "search box";
-      const text = looks ? look(`on the "${title}" screen`, request) : `On the "${title}" screen: ${item.group ? `${item.group}: ` : ""}${thing}`;
+      const inside = (item.options ?? []).map(known).filter(Boolean).slice(0, 6).join(", ");      // what is in a list, or "Pick a time" says nothing about "tomorrow"
+      const text = looks ? look(`on the "${title}" screen`, request) : `On the "${title}" screen: ${item.group ? `${item.group}: ` : ""}${thing}${inside ? ` (${inside})` : ""}`;
       return { ...open, thing, looks, name: thing, text };
     })];
   });
 }
 
-export function listChoices(controls: Control[], map: AppMap, request: Request): Choice[] {
-  const all = [...controls.flatMap((control) => choicesFor(control, map, request)), ...choicesElsewhere(controls, map, request)];
+// more: also what can be done to the things on other screens, like "Remove an item". Only for when nothing else fits,
+// because "Add an item" on another screen looks a lot like the "Add Samosa" that is right here.
+// seen: the texts Xor has already said no to, so they do not take the place of others.
+export function listChoices(controls: Control[], map: AppMap, request: Request, more = false, seen: string[] = []): Choice[] {
+  const all = [...controls.flatMap((control) => choicesFor(control, map, request)), ...choicesElsewhere(controls, map, request, more)].filter((choice) => !seen.includes(choice.text));
   if (all.length <= MOST) return all;
 
-  // On a very long screen, keep the things that share a word with what you said.
-  const words = request.say.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
-  const shares = (choice: Choice) => words.some((word) => choice.text.toLowerCase().includes(word));
-  return [...all.filter(shares), ...all.filter((choice) => !shares(choice))].slice(0, MOST);
+  // On a very long screen, keep the search box, the ways to other screens, and the things that share words with what you said.
+  // A word that many of them have, like "the", says little.
+  const having = all.map((choice) => shared(choice.text, request));
+  const points = all.map((choice, index) => having[index].reduce((sum, has, word) => sum + (has ? 1 / having.filter((item) => item[word]).length : 0), choice.looks || (choice.opens && choice.screen) ? 1 : 0));
+  const kept = [...all.keys()].sort((a, b) => points[b] - points[a]).slice(0, MOST);
+  return all.filter((_, index) => kept.includes(index));
+}
+
+// In a long list Xor spreads its votes, so even the right choice can look unlikely.
+// Then it gets a second look, at only the best few. Gives nothing when that is not needed.
+export function bestFew(choices: Choice[], sure: number[]): Choice[] | undefined {
+  if (choices.length <= FEW + 2 || Math.max(...sure) >= CLEAR) return;
+  const real = [...choices.keys()].filter((index) => choices[index].do !== "stop" && choices[index].do !== "none");
+  const best = real.sort((a, b) => sure[b] - sure[a]).slice(0, FEW);
+  return choices.filter((choice, index) => best.includes(index) || choice.do === "stop" || choice.do === "none");
+}
+
+// "Add a saree" fits two sarees, so their votes are split. Gives those that are alike, when most votes went to them together.
+export function alike(choices: Choice[], sure: number[]): Choice[] | undefined {
+  const first = sure.indexOf(Math.max(...sure));
+  const { family } = choices[first];
+  const same = [...choices.keys()].filter((index) => family && choices[index].family === family && sure[index] >= sure[first] / 4).sort((a, b) => sure[b] - sure[a]);
+  const together = same.reduce((sum, index) => sum + sure[index], 0);
+  const names = new Set(same.map((index) => choices[index].name));
+  return together >= MOSTLY && names.size > 1 ? same.slice(0, 4).map((index) => choices[index]) : undefined;
+}
+
+// Is this a button about the thing the whole screen is about, like "Add to bag" on the page of one product? The button does not say which product.
+export function isAboutScreen({ control }: Choice, map: AppMap): boolean {
+  const item = map.controls.find((item) => item.id === control?.id);
+  const place = map.places.find((place) => place.id === item?.place);
+  return Boolean(item && place && item.kind === "button" && !item.many && !item.leadsTo && !known(place.title));
 }
 
 // ---- The decision ----

@@ -1,8 +1,8 @@
 // Checks the plain code around Xor: the list it gets, what we do with its answer, and hearing our own voice.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { wordsToKnow, type AppMap } from "../packages/voice-react/src/appMap.ts";
-import { decide, listChoices, NONE, STOP, VERY_SURE, type Choice } from "../packages/voice-react/src/choices.ts";
+import { buttonsOf, known, wordsToHear, wordsToKnow, type AppMap } from "../packages/voice-react/src/appMap.ts";
+import { alike, bestFew, decide, isAboutScreen, listChoices, NONE, STOP, VERY_SURE, type Choice } from "../packages/voice-react/src/choices.ts";
 import type { Control } from "../packages/voice-react/src/readScreen.ts";
 import { withoutEcho } from "../packages/voice-react/src/speak.ts";
 
@@ -51,11 +51,54 @@ test("a list gives one choice for each value, and a tick box says what it would 
   assert.deepEqual(texts(listChoices(list, { places: [], controls: [], names: [] }, { say: "" })), ['Change "Language" to Hindi', 'Change "Language" to Tamil', 'Turn on "Only new"']);
 });
 
-test("a very long screen is cut to 40, but keeps what you named", () => {
+test("a very long screen is cut to 25, but keeps what you named", () => {
   const long = Array.from({ length: 90 }, (_, index) => control("x", `Item ${index}`)).concat(control("y", "Borrow Emma"));
   const cut = texts(listChoices(long, { places: [], controls: [], names: [] }, { say: "borrow Emma" }));
-  assert.equal(cut.length, 40);
+  assert.equal(cut.length, 25);
   assert.ok(cut.includes("Tap Borrow Emma"));
+});
+
+test("a common word does not push out the right choice", () => {
+  const long = Array.from({ length: 60 }, (_, index) => control("x", `Books for the week ${index}`)).concat(control("y", "Emma"));
+  const cut = texts(listChoices(long, { places: [], controls: [], names: [] }, { say: "look for the book Emma" }));
+  assert.ok(cut.includes("Tap Emma"));
+});
+
+test("a second look shows what the first one left out", () => {
+  const long = Array.from({ length: 40 }, (_, index) => control("x", `Item ${index}`));
+  const empty = { places: [], controls: [], names: [] };
+  const first = texts(listChoices(long, empty, { say: "something else" }));
+  const second = texts(listChoices(long, empty, { say: "something else" }, true, first));
+  assert.equal(second.length, 15);
+  assert.ok(!second.some((text) => first.includes(text)));
+});
+
+test("a list on another screen says what is in it", () => {
+  const list = { id: "Fees.select1", place: "fees", kind: "list", name: "Pay on", options: ["Today at {item}", "Friday"] };
+  const there = texts(listChoices(shelf, { ...map, controls: [...map.controls, list] }, { say: "pay on Friday" }));
+  assert.ok(there.includes('On the "Fees" screen: Pay on (Today at, Friday)'));
+});
+
+test("a long list always keeps the ways to other screens", () => {
+  const long = Array.from({ length: 60 }, (_, index) => control("x", `Add atlas ${index}`));
+  const cut = texts(listChoices([...long, control("Shelf.button2", "My loans (2)")], map, { say: "add an atlas" }));
+  assert.ok(cut.includes('Tap My loans, which opens the "My loans" screen'));
+});
+
+test("a screen about one thing in a list is not offered, because it is not clear which one", () => {
+  const more = { ...map, places: [...map.places, { id: "book", kind: "screen", title: "{book.name}" }], controls: [...map.controls,
+    { id: "Loans.button3", place: "loans", kind: "button", name: "Read on", leadsTo: "book" }, { id: "Book.button1", place: "book", kind: "button", name: "Save this book" }] };
+  assert.ok(!texts(listChoices(shelf, more, { say: "save this book" })).some((text) => text.includes("Save this book")));
+});
+
+test("only an unclear answer about a long list gets a second look, at the best six", () => {
+  const long = [...Array.from({ length: 20 }, (_, index) => tap(`Item ${index}`)), STOP, NONE];
+  const sure = long.map((_, index) => index / 300);
+  const few = bestFew(long, sure)!;
+  assert.deepEqual(few.map((choice) => choice.name).slice(0, 6), ["Item 14", "Item 15", "Item 16", "Item 17", "Item 18", "Item 19"]);
+  assert.deepEqual(few.slice(6), [STOP, NONE]);
+  assert.equal(bestFew(long, sure.with(3, 0.7)), undefined);                                     // clear already
+  assert.equal(bestFew(long.slice(14), sure.slice(14)), undefined);                              // a short list already
 });
 
 // What do we do when Xor is this sure? The rest goes to "none of these".
@@ -99,6 +142,49 @@ test("the app does not answer its own voice", () => {
 
 test("speech to text gets the names in the app, without gaps and long texts", () => {
   assert.deepEqual(wordsToKnow(map, ["Borrow Dune", "A long text that nobody would say like this"]), ["Dune", "Emma", "Borrow Dune", "Find a book", "Fees", "Renew all"]);
-  const many = Array.from({ length: 80 }, (_, index) => `A rather long product name${index}`);
-  assert.ok(wordsToKnow({ ...map, names: many }, []).join("").length < 900);                    // Deepgram refuses longer lists
+  const names = Array.from({ length: 80 }, (_, index) => `Oak Chair number${index}`);
+  assert.equal(wordsToKnow({ ...map, names }, []).length, 83);                                   // the LLM gets all of them
+  const words = wordsToHear(names);                                                              // Deepgram refuses a long list
+  assert.deepEqual(words.slice(0, 2), ["Oak", "Chair"]);
+  assert.ok(words.join("").length < 900);
+  assert.deepEqual(wordsToHear(["Dune", "Oak Chair"]), ["Dune", "Oak Chair"]);                   // a short list stays as it is
+});
+
+test("something that opens its own screen says what can be done there", () => {
+  const more: AppMap = { ...map, places: [...map.places, { id: "book", kind: "screen", title: "{book.name}" }], controls: [...map.controls,
+    { id: "Shelf.button3", place: "shelf", kind: "button", name: "{book.name}", many: true, leadsTo: "book" },
+    { id: "Book.button1", place: "book", kind: "button", name: "Back", leadsTo: "shelf" },
+    { id: "Book.input1", place: "book", kind: "choice", name: "{length}", group: "How long", many: true },
+    { id: "Book.button2", place: "book", kind: "button", name: "Put in my bag" }] };
+  const text = (say: string) => listChoices([control("Shelf.button3", "Dune")], more, { say })[0].text;
+  assert.equal(text("put Dune in my bag"), 'Tap Dune, which opens its own screen, with "Put in my bag" on it');
+  assert.equal(text("open Dune"), "Tap Dune, which opens its own screen");
+  assert.deepEqual(buttonsOf(more), ["Borrow", "Renew all", "Pay", "Put in my bag"]);
+});
+
+test("a name with gaps is read by the words that are sure", () => {
+  assert.equal(known("Place order for ₹{bill.toPay}"), "Place order for");
+  assert.equal(known("Results for “{search}” / {group}'s books / All the books {count}"), "All the books");
+  assert.equal(known("Remove from favourites / Save to favourites"), "Remove from favourites / Save to favourites");
+});
+
+test("the list says what can be done to things on another screen", () => {
+  const more: AppMap = { ...map, controls: [...map.controls, { id: "Loans.button3", place: "loans", kind: "button", name: "Give back {book.name}", many: true }] };
+  assert.ok(texts(listChoices(shelf, more, { say: "give back Dune" }, true)).includes('On the "My loans" screen: Give back an item'));
+  assert.ok(!texts(listChoices(shelf, more, { say: "give back Dune" })).join().includes("an item"));      // only when nothing else fits
+});
+
+test("things that are alike and get most votes together are found", () => {
+  const book = (name: string): Choice => ({ do: "tap", name, text: `Tap ${name}`, family: "book" });
+  const list = [book("Dune"), book("Dune Messiah"), book("Emma"), STOP, NONE];
+  assert.deepEqual(alike(list, [0.4, 0.2, 0.05, 0.1, 0.1])?.map((choice) => choice.name), ["Dune", "Dune Messiah"]);
+  assert.equal(alike(list, [0.9, 0.05, 0.05, 0, 0]), undefined);           // one is clearly meant
+  assert.equal(alike(list, [0.2, 0.1, 0.1, 0.15, 0.15]), undefined);       // too few votes: maybe none of them is meant
+});
+
+test("a button about the thing the whole screen is about is known", () => {
+  const more: AppMap = { ...map, places: [...map.places, { id: "book", kind: "screen", title: "{book.name}" }], controls: [...map.controls, { id: "Book.button1", place: "book", kind: "button", name: "Put in my bag" }] };
+  const tap = (id: string): Choice => ({ do: "tap", name: "", text: "", control: control(id, "") });
+  assert.equal(isAboutScreen(tap("Book.button1"), more), true);
+  assert.equal(isAboutScreen(tap("Loans.button2"), more), false);
 });

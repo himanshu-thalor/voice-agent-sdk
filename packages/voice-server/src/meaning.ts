@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseSync } from "vite";
-import { nameControls, walk, type Node } from "./controls.ts";
+import { isRouter, nameControls, walk, type Node } from "./controls.ts";
 
 export interface State { name: string; start: Value }                      // one useState in the app
 export interface Change { state: State; to?: Value }                       // a button sets this state to this
@@ -20,10 +20,12 @@ export type Value =
   | { kind: "either"; options: Value[] }                                    // open ? "Hide" : "Show"
   | { kind: "state"; state: State }                                         // screen
   | { kind: "setter"; state: State }                                        // setScreen
-  | { kind: "unknown"; text: string };                                      // known only while the app runs
+  | { kind: "router"; name: string }                                        // Link, Route or useNavigate, from React Router
+  | { kind: "unknown"; text: string; sum?: () => string };                  // known only while the app runs. sum is how "/product/" + id reads
 
-// Shared by the whole scan: the files read so far, and what each React context holds.
-export interface Project { files: Map<string, File>; contexts: Props }
+// Shared by the whole scan: the files read so far, what each React context holds, and the open path, for apps with React Router.
+// The path works like one more useState: navigate("/cart") sets it to "/cart".
+export interface Project { files: Map<string, File>; contexts: Props; path: State }
 interface File { program: Node; names: Names; exports: Map<string, () => Value | undefined> }
 
 // The names that can be used at one place in the code. A name that is not here is looked up further out.
@@ -75,7 +77,7 @@ export function load(file: string, project: Project): File {
 
   for (const line of program.body) {
     const target = line.source && findFile(file, line.source.value);
-    const from = (name: string) => target && load(target, project).exports.get(name)?.();
+    const from = (name: string): Value | undefined => (isRouter(line.source?.value) ? { kind: "router", name } : target && load(target, project).exports.get(name)?.());
 
     if (line.type === "ImportDeclaration") {
       for (const item of line.specifiers) {
@@ -126,7 +128,7 @@ function bind(target: Node, value: () => Value | undefined, names: Names) {
     names.set(target.name, () => {
       const result = value() ?? NOTHING;
       if (result.kind === "state") result.state.name ||= target.name;
-      return result.kind === "unknown" && !isShort(result.text) ? unknown(target.name) : result;
+      return result.kind === "unknown" && !isShort(result.text) ? { ...result, text: target.name } : result;
     });
   } else if (target.type === "AssignmentPattern") {                         // { size = "big" }
     bind(target.left, () => value() ?? meaning(target.right, names), names);
@@ -198,6 +200,11 @@ export function meaning(node: Node, names: Names): Value {
     }
     case "CallExpression":
       return resultOf(node, names);
+    case "BinaryExpression": {
+      const sides = () => [node.left, node.right].map((side) => meaning(side, names));
+      const sum = () => sides().map((side) => pathsOf(side)[0] ?? textOf(side)).join("");
+      return { ...unknown(node.file ? codeOf(node) : ""), ...(node.operator === "+" && { sum }) };
+    }
     case "JSXExpressionContainer":
     case "ParenthesizedExpression":
     case "ChainExpression":
@@ -228,6 +235,8 @@ function resultOf(node: Node, names: Names): Value {
   }
 
   const called = name === "useMemo" ? meaning(first, names) : meaning(node.callee, names);
+  if (called.kind === "router" && called.name === "useNavigate") return { kind: "setter", state: names.project.path };
+  if (called.kind === "router" && /^create(\w+Router|RoutesFrom\w+)$/.test(called.name)) return meaning(first, names);      // createBrowserRouter([...]): its list of routes
   if (!/^use[A-Z]/.test(name) || called.kind !== "function") return unknown(codeOf(node));
 
   // One of the app's own hooks: look at what it returns.
@@ -290,4 +299,12 @@ export function textOf(value: Value | undefined): string {
 export function fixedWords(value: Value | undefined): string[] {
   if (value?.kind === "either") return value.options.flatMap(fixedWords);
   return value?.kind === "fixed" && typeof value.value === "string" ? [value.value] : [];
+}
+
+// The paths a link can go to. Unlike fixedWords, this also takes `/product/${dish.id}` and { pathname: "/cart" }.
+export function pathsOf(value: Value | undefined): string[] {
+  if (value?.kind === "either") return value.options.flatMap(pathsOf);
+  if (value?.kind === "object") return pathsOf(value.parts.get("pathname"));
+  if (value?.kind === "unknown") return value.sum ? [value.sum()] : [];
+  return value?.kind === "words" ? [value.text] : fixedWords(value);
 }

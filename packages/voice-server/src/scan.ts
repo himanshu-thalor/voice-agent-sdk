@@ -1,8 +1,9 @@
 // Draws the app on paper. It starts where the app starts and goes into every component React would draw.
 // On the way it writes down each control, the screen it is on, and the screen it leads to.
 // Nothing in here knows about food, carts or any other app.
-import { walk, type Node } from "./controls.ts";
-import { addAll, changesOf, codeOf, enter, fixedWords, hasPage, load, meaning, remember, textOf, tidy, type Change, type Names, type Project, type Props, type State, type Value } from "./meaning.ts";
+import { posix } from "node:path";
+import { LINKS, walk, type Node } from "./controls.ts";
+import { addAll, changesOf, codeOf, enter, fixedWords, hasPage, load, meaning, pathsOf, remember, textOf, tidy, type Change, type Names, type Project, type Props, type State, type Value } from "./meaning.ts";
 
 export interface Place { id: string; kind: string; title: string }
 export interface MapControl {
@@ -14,10 +15,20 @@ export interface MapControl {
   options?: string[];    // the values of a list
   many?: true;           // there is one for each item in a list
   leadsTo?: string;      // the screen it opens
+  finds?: true;          // it only fills in the search box, like a "Popular: Shoes" button
   ask?: true;            // voice must always ask before this one
 }
 
 interface Check { test: Node; is: boolean; names: Names }       // "screen === 'home'" has to be true here, or not true
+
+// One <Route> of React Router.
+interface Route {
+  base: string;          // its full path, without a "*" at the end. Links inside it start from here
+  up?: Route;            // the route that ".." goes to
+  children?: Value;      // the routes inside it, drawn where its <Outlet /> is
+  screens: Set<string>;  // the full paths of the screens at and below it, filled in while drawing
+  goesTo?: Value;        // it only sends you on: <Route path="/" element={<Navigate to="/home" />} />
+}
 
 // Where we are while drawing.
 interface Spot {
@@ -28,12 +39,15 @@ interface Spot {
   many: boolean;         // inside a list
   options: string[];     // collects the values of a list
   submit?: Value;        // what the form around it does
+  route: Route;          // the route we are inside
 }
 
 const SHORT_LIST = 12;   // a list written in the code, like tabs or ways to pay, is drawn item by item up to this length
 
 export function scan(entry: string) {
-  const project: Project = { files: new Map(), contexts: new Map() };
+  const project: Project = { files: new Map(), contexts: new Map(), path: { name: "path", start: { kind: "unknown", text: "" } } };
+  const allRoutes: Route = { base: "/", screens: new Set() };
+  const sendsOn = new Map<string, Route>();                      // the routes that only send you on, by their full path
   const found: { spot: Spot; control: Omit<MapControl, "place">; htmlId: string; changes: Change[] }[] = [];
   const titles: { spot: Spot; text: string }[] = [];
   const dialogs: Place[] = [];
@@ -51,6 +65,7 @@ export function scan(entry: string) {
         return drawTag(node, names, spot);
       case "JSXExpressionContainer":
       case "ParenthesizedExpression":
+      case "ChainExpression":                                    // dish.extras?.map(...)
         return draw(node.expression, names, spot);
       case "LogicalExpression":                                  // screen === "home" && <Home />
         return draw(node.right, names, node.operator === "&&" ? when(spot, node.left, true, names) : spot);
@@ -126,6 +141,44 @@ export function scan(entry: string) {
     }
   }
 
+  // ---- React Router ----
+
+  // <Route> tags, or a list like [{ path: "/cart", element: <Cart /> }]
+  function drawRoutes(routes: Value | undefined, spot: Spot) {
+    if (routes?.kind === "list") routes.items.forEach((item) => item.kind === "object" && drawRoute(item.parts, spot));
+    else if (routes) drawValue(routes, spot);
+  }
+
+  // One route. What it draws shows only on the screens at and below its path.
+  function drawRoute(props: Props, spot: Spot) {
+    const above = spot.route;
+    const path = textOf(props.get("path"));
+    if (path.includes("{")) return void problems.add(`The path of the route "${path}" is known only while the app runs, so its screen is not in the map.`);
+
+    const full = posix.resolve(path.startsWith(above.base) ? path : posix.join(above.base, path));
+    const route: Route = { base: posix.resolve(full.replace(/\*$/, "")), up: path ? above : above.up, children: props.get("children"), screens: new Set() };
+    const inside = { ...when(spot, { type: "Route", state: project.path, screens: route.screens }, true, start.names), route };
+    const page = props.get("element") ?? props.get("Component");
+    if (page) drawValue(page, inside);
+    if (route.screens.size === 0) drawRoutes(route.children, inside);      // it has no element, or we did not find the <Outlet /> in it
+
+    // Its own path is a screen too, but not when it only groups other routes or sends you on.
+    if (route.goesTo) sendsOn.set(full, route);
+    else if ((page || !route.children) && (props.has("path") || props.has("index")) && !sendsOn.has(full)) route.screens.add(full);
+    route.screens.forEach((screen) => above.screens.add(screen));
+  }
+
+  // The screens that a link or navigate(...) can open. None when that is not known, like navigate(-1).
+  function screensAt(to: Value | undefined, route: Route, steps = 0): string[] {
+    return pathsOf(to).flatMap((text) => {
+      const path = fullPath(text, route);
+      const [screen] = [...allRoutes.screens, ...sendsOn.keys()].filter((item) => path && opens(path, item)).sort((a, b) => exactness(b) - exactness(a));
+      const next = sendsOn.get(screen);
+      if (next) return steps < 8 ? screensAt(next.goesTo, next, steps + 1) : [];      // 8 is enough, and stops two routes that send you to each other
+      return screen ? [screen] : [];
+    });
+  }
+
   // ---- One tag ----
 
   function drawTag(node: Node, names: Names, spot: Spot): void {
@@ -146,23 +199,30 @@ export function scan(entry: string) {
       drawing.pop();
       return;
     }
+    const router = component?.kind === "router" ? component.name : "";
+    if (router === "Route") return drawRoute(props, spot);
+    if (router === "Outlet") return drawRoutes(spot.route.children, spot);
+    if (router === "RouterProvider") return drawRoutes(props.get("router"), spot);
+    if (router === "Navigate" && spot.checks.at(-1)?.test.type === "Route") spot.route.goesTo = props.get("to");      // always, not only when an "if" is true
+    const isLink = LINKS.includes(router);
+    if (isLink) node = { ...node, children: node.children.map((child: Node) => (child.expression?.body ? { ...child, expression: child.expression.body } : child)) };      // {({ isActive }) => <b>Cart</b>}: take what the function gives
     if (component && props.has("value")) project.contexts.set(name.replace(".Provider", ""), props.get("value")!);      // a React context being filled
 
     if (name === "dialog" || /dialog$/.test(textOf(props.get("role")))) spot = { ...spot, dialog: addDialog(node, names, props) };
     if (name === "h1") titles.push({ spot, text: tidy(wordsIn(node, names)) });
     if (name === "section" || name === "fieldset") spot = { ...spot, group: heading(node, names, ["legend", "h2", "h3"]) || spot.group };
     if (name === "form") spot = { ...spot, submit: props.get("onSubmit") };
-    if (name === "option") spot.options.push(tidy(wordsIn(node, names)));
+    if (name === "option" && !props.has("disabled")) spot.options.push(tidy(wordsIn(node, names)));
     if (name === "label") {
       spot = { ...spot, label: tidy(wordsIn(node, names, true)) };
       labels.set(textOf(props.get("htmlFor")), spot.label);
     }
-    if (tag.voiceId) spot = addControl(node, names, name, props, spot);
+    if (tag.voiceId) spot = addControl(node, names, isLink ? "a" : name, props, spot, isLink ? [{ state: project.path, to: props.get("to") }] : []);
 
     node.children.forEach((child: Node) => draw(child, names, spot));
   }
 
-  function addControl(node: Node, names: Names, tag: string, props: Props, spot: Spot): Spot {
+  function addControl(node: Node, names: Names, tag: string, props: Props, spot: Spot, toScreen: Change[]): Spot {
     const type = textOf(props.get("type"));
     const isBox = tag === "textarea" || (tag === "input" && !["button", "submit", "reset"].includes(type)) || (/^[A-Z]/.test(tag) && !props.has("onClick"));
     const kind = tag === "select" ? "list" : ["checkbox", "radio"].includes(type) ? "choice" : type === "search" ? "search box" : isBox ? "text box" : "button";
@@ -176,7 +236,7 @@ export function scan(entry: string) {
     found.push({
       spot,
       htmlId: textOf(props.get("id")),
-      changes: actions.flatMap((action) => changesOf(action)),
+      changes: [...actions.flatMap((action) => changesOf(action)), ...toScreen],
       control: { id: node.openingElement.voiceId, kind, name: says || inside || textOf(props.get("placeholder")), group: spot.group || undefined, options, many: spot.many || undefined },
     });
     return { ...spot, options };
@@ -194,7 +254,7 @@ export function scan(entry: string) {
 
   function finish() {
     const main = findScreenState();
-    const words = main ? [...new Set([...fixedWords(main.start), ...comparedWith(main), ...setTo(main)])] : [];
+    const words = main === project.path ? [...allRoutes.screens] : main ? [...new Set([...fixedWords(main.start), ...comparedWith(main), ...setTo(main)])] : [];
 
     // Crosses out the screens where a check cannot be true. What is left is where this part shows.
     const placesOf = (spot: Spot) => {
@@ -208,14 +268,18 @@ export function scan(entry: string) {
       for (const place of places) if (text && placesOf(spot).includes(place.id)) place.title = text;
     }
 
+    // What people type in a search box is kept in a state too. A button that only changes that state is a search.
+    const typed = new Set(found.filter(({ control }) => control.kind === "search box").flatMap(({ changes }) => changes.map((change) => change.state)));
+    const isSearch = (changes: Change[]) => changes.length > 0 && changes.every(({ state, to }) => state !== main && typed.has(state) && textOf(to) !== "");      // "" only empties the box
+
     const lines = new Set<string>();                             // a set, so nothing is listed twice
     for (const { spot, control, htmlId, changes } of found) {
       const name = (htmlId && labels.get(htmlId)) || control.name;
-      const leadsTo = changes.filter((change) => change.state === main).flatMap((change) => fixedWords(change.to))[0];
+      const leadsTo = changes.filter((change) => change.state === main).flatMap((change) => (main === project.path ? screensAt(change.to, spot.route) : fixedWords(change.to)))[0];
       if (!name) problems.add(`${control.id} has no name, so voice cannot use it. Give it words or an aria-label.`);
       for (const place of placesOf(spot)) {
         const { id, kind, group, options, many } = control;
-        lines.add(JSON.stringify({ id, place, kind, name, group, options: options?.length ? options : undefined, many, leadsTo }));
+        lines.add(JSON.stringify({ id, place, kind, name, group, options: options?.length ? options : undefined, many, leadsTo, finds: (kind === "button" && isSearch(changes)) || undefined }));
       }
     }
     if (!main) problems.add("No screens found. This app changes screens in a way the scan does not know yet.");
@@ -235,7 +299,9 @@ export function scan(entry: string) {
   }
 
   // The app's screens hang on one state. It is the one that buttons set to the most different words.
+  // With React Router it is the path, whatever else the app keeps in a state.
   function findScreenState(): State | undefined {
+    if (allRoutes.screens.size > 1) return project.path;
     const states = new Set(allChecks().flatMap(({ test, names }) => comparisons(test, names).map(({ state }) => state)));
     const count = (state: State) => new Set([...fixedWords(state.start), ...setTo(state)]).size;
     const [best] = [...states].sort((a, b) => count(b) - count(a));
@@ -247,7 +313,7 @@ export function scan(entry: string) {
 
   const start = load(entry, project);
   const render = [...walk(start.program)].find((node) => node.type === "CallExpression" && node.callee.property?.name === "render");
-  draw(render?.arguments[0], start.names, { checks: [], dialog: "", group: "", label: "", many: false, options: [] });
+  draw(render?.arguments[0], start.names, { checks: [], dialog: "", group: "", label: "", many: false, options: [], route: allRoutes });
   return finish();
 }
 
@@ -269,6 +335,7 @@ function comparisons(test: Node, names: Names) {
 
 // Is this check true when the open screen is this word? Gives undefined when the screen alone cannot tell.
 function isTrue(test: Node, names: Names, main: State, screen: string): boolean | undefined {
+  if (test.type === "Route") return test.state === main ? test.screens.has(screen) : undefined;
   if (test.type === "ParenthesizedExpression") return isTrue(test.expression, names, main, screen);
   if (test.type === "UnaryExpression" && test.operator === "!") {
     const inside = isTrue(test.argument, names, main, screen);
@@ -283,6 +350,34 @@ function isTrue(test: Node, names: Names, main: State, screen: string): boolean 
   const same = comparisons(test, names).find((item) => item.node === test && item.state === main);
   return same ? (same.word === screen) === (test.operator[0] === "=") : undefined;
 }
+
+// ---- Paths ----
+
+// The full path of a link inside this route. As in React Router, each ".." at the start goes up one route.
+// Gives undefined when the link stays on this screen, goes to another website, or is not known.
+function fullPath(to: string, route: Route): string | undefined {
+  const [path] = to.split(/[?#]/);
+  if (!path || /^\{|\s|^\w+:|^\/\//.test(path)) return undefined;
+  const parts = path.split("/");
+  while (parts[0] === "..") {
+    parts.shift();
+    route = route.up ?? route;
+  }
+  return posix.resolve(route.base, parts.join("/"));
+}
+
+// Does this path open this screen? "/product/{dish.id}" opens "/product/:id".
+function opens(path: string, screen: string): boolean {
+  const parts = screen.split("/").slice(1).map((part) => {
+    if (part === "*") return "(/[^{]*)?";                        // anything but a {gap}, because a gap could also be the name of another screen
+    const one = part.startsWith(":") ? "/[^/]+" : `/${part.replace(/\?$/, "").replace(/\W/g, "\\$&")}`;
+    return part.endsWith("?") ? `(${one})?` : one;               // "/menu/:kind?" is also open at "/menu"
+  });
+  return new RegExp(`^${parts.join("")}$`, "i").test(path);
+}
+
+// When a path fits more screens, the most exact one opens: "/product/new", then "/product/:id", then "/product/*". React Router counts like this too.
+const exactness = (screen: string) => screen.split("/").reduce((sum, part) => sum + (part === "*" ? -1 : part.startsWith(":") ? 4 : 11), 0);
 
 // ---- Words ----
 
@@ -307,7 +402,10 @@ function wordsIn(node: Node, names: Names, skipControls = false): string {
       return "";
     default: {
       const value = meaning(node, names);
-      return value.kind === "page" ? wordsIn(value.node, value.names, skipControls) : textOf(value);
+      if (value.kind !== "page") return textOf(value);
+      if (value.node !== node) return wordsIn(value.node, value.names, skipControls);
+      const sides = [node.consequent, node.alternate].map((side) => tidy(wordsIn(side, names, skipControls)));      // open ? <b>Hide</b> : <b>Show</b>
+      return [...new Set(sides)].filter(Boolean).join(" / ");
     }
   }
 }

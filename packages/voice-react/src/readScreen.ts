@@ -52,7 +52,7 @@ function describe(element: HTMLElement): Control {
   if (element instanceof HTMLSelectElement) {
     control.kind = "list";
     control.value = element.selectedOptions[0]?.text ?? "";
-    control.options = [...element.options].map((option) => option.text);
+    control.options = [...element.options].filter((option) => !option.disabled).map((option) => option.text);
   } else if (element instanceof HTMLInputElement && ["checkbox", "radio"].includes(element.type)) {
     control.kind = "choice";
     control.value = element.checked ? "on" : "off";
@@ -82,7 +82,8 @@ export function nameOfTapped(spot: EventTarget | null): string | undefined {
 }
 
 // If the app has a question box open, like "Leave without saving?", gives its text and its buttons.
-export function readQuestion(): { text: string; buttons: Control[] } | null {
+// warning: the app marked it as one, with the role "alertdialog".
+export function readQuestion(): { text: string; buttons: Control[]; warning: boolean } | null {
   const boxes = [...document.querySelectorAll<HTMLElement>("[role='alertdialog'], [role='dialog'], dialog[open]")];
   const box = boxes.find((item) => item.checkVisibility() && !item.closest(OUR_OWN));
   if (!box) return null;
@@ -90,5 +91,5 @@ export function readQuestion(): { text: string; buttons: Control[] } | null {
   const buttons = readScreen().filter((control) => control.kind === "button" && box.contains(control.element));
   if (buttons.length === 0) return null;
   const title = document.getElementById(box.getAttribute("aria-labelledby") ?? "");
-  return { text: title ? wordsIn(title) : box.getAttribute("aria-label") ?? "", buttons };
+  return { text: title ? wordsIn(title) : box.getAttribute("aria-label") ?? "", buttons, warning: box.getAttribute("role") === "alertdialog" };
 }
